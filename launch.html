@@ -1,49 +1,614 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | SMART Patient App</title>
+  <title>SMART Healthcare Portal</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+    body { background: #f3f6fa; color: #243447; min-height: 100vh; }
+    header { background: #174b75; color: white; padding: 22px 7%; }
+    header h1 { font-size: 25px; margin-bottom: 5px; }
+    header p { font-size: 13px; color: #d8e8f5; }
+    main { max-width: 1050px; margin: 40px auto; padding: 20px; }
+    .welcome { text-align: center; margin-bottom: 35px; }
+    .welcome h2 { font-size: 29px; margin-bottom: 12px; }
+    .welcome p, .muted { color: #667788; line-height: 1.6; }
+    .login-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px; }
+    .login-card, .section { background: white; border: 1px solid #dce4ed; border-radius: 12px; padding: 24px; margin-bottom: 18px; }
+    .login-card { box-shadow: 0 3px 12px rgba(0,0,0,.04); }
+    .login-card h3, .section h3 { margin-bottom: 12px; }
+    .login-card p { color: #657589; line-height: 1.6; font-size: 14px; margin-bottom: 22px; }
+    .patient-card { border-top: 5px solid #3986c8; }
+    .provider-card { border-top: 5px solid #269879; }
+    button { border: 0; padding: 13px 18px; width: 100%; border-radius: 7px; color: white; font-size: 15px; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .patient-button { background: #3986c8; }
+    .provider-button { background: #269879; }
+    .logout-button { background: #536579; max-width: 180px; margin-top: 15px; }
+    button:hover:not(:disabled) { filter: brightness(.92); }
+    .status { margin-top: 25px; padding: 15px; border-radius: 8px; background: #e8eef5; font-size: 14px; line-height: 1.5; }
+    .error { color: #a52b2b; }
+    .dashboard { display: none; }
+    .dashboard h2 { margin-bottom: 8px; }
+    .dashboard-intro { color: #657589; margin-bottom: 25px; }
+    .section h3 { color: #174b75; }
+    .section p { margin: 8px 0; line-height: 1.5; }
+    .record-list { list-style: none; }
+    .record-list li { padding: 12px 0; border-bottom: 1px solid #e5ebf1; line-height: 1.5; }
+    .record-list li:last-child { border-bottom: 0; }
+    .record-list li p { color: #657589; font-size: 13px; }
+    .provider-panel { display: none; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .summary-card { background: #f3f6fa; padding: 15px; border-radius: 9px; }
+    .summary-card strong { display: block; margin-bottom: 6px; color: #174b75; }
+    footer { text-align: center; color: #718096; font-size: 12px; padding: 25px; }
+    @media (max-width: 600px) { main { margin: 20px auto; } header { padding: 20px; } }
+  </style>
 </head>
 <body>
-  <main>
-    <h1>Starting patient sign-in…</h1>
-    <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
-    <p id="error"></p>
-  </main>
-  <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
-    var launchOptions = [
-      3, "", "", "AUTO",
-      0, 0, 0,
-      "", "", "", "", "", "", "",
-      0, 1, ""
+<header>
+  <h1>SMART Healthcare Portal</h1>
+  <p>Patient and Provider Health Information Access | FHIR R4</p>
+</header>
+
+<main>
+  <section id="loginPage">
+    <div class="welcome">
+      <h2>Welcome to Your Healthcare Portal</h2>
+      <p>Securely access healthcare information through the SMART on FHIR framework.</p>
+    </div>
+
+    <div class="login-container">
+      <div class="login-card patient-card">
+        <h3>Patient Sign-In</h3>
+        <p>Access your personal health information, including medical history, medications, allergies, and laboratory results.</p>
+        <button class="patient-button" id="patientLogin" onclick="startPatientSignIn()">Continue as Patient</button>
+      </div>
+
+      <div class="login-card provider-card">
+        <h3>Healthcare Provider Sign-In</h3>
+        <p>Healthcare professionals authenticate through an existing EHR session and access the patient record authorized by that session.</p>
+        <button class="provider-button" onclick="showProviderInstructions()">Provider EHR Sign-In</button>
+      </div>
+    </div>
+
+    <div class="status" id="status">Select your sign-in method to continue.</div>
+  </section>
+
+  <section class="dashboard" id="dashboard">
+    <h2 id="dashboardTitle">Health Information Dashboard</h2>
+    <p class="dashboard-intro" id="dashboardDescription"></p>
+
+    <div class="section provider-panel" id="providerIdentity">
+      <h3>Authenticated Healthcare Provider</h3>
+      <div id="providerDetails">Verifying provider identity...</div>
+      <p><strong>Authentication:</strong> Verified through the connected EHR authorization process.</p>
+    </div>
+
+    <div class="section">
+      <h3>Patient Demographics</h3>
+      <div id="demographics">Loading patient information...</div>
+    </div>
+
+    <div class="section provider-panel" id="clinicalOverview">
+      <h3>Clinical Patient Overview</h3>
+      <div class="summary-grid" id="clinicalSummary">Retrieving clinical information...</div>
+    </div>
+
+    <div class="section">
+      <h3>Medical Conditions</h3>
+      <ul class="record-list" id="conditions"></ul>
+    </div>
+
+    <div class="section">
+      <h3>Medications</h3>
+      <ul class="record-list" id="medications"></ul>
+    </div>
+
+    <div class="section provider-panel" id="medicationReview">
+      <h3>Medication Reconciliation Review</h3>
+      <p class="muted">Review the medication orders returned by the FHIR server. This list does not independently confirm what the patient is currently taking.</p>
+      <ul class="record-list" id="medicationReviewList"></ul>
+    </div>
+
+    <div class="section">
+      <h3>Allergies</h3>
+      <ul class="record-list" id="allergies"></ul>
+    </div>
+
+    <div class="section">
+      <h3>Laboratory Results and Observations</h3>
+      <ul class="record-list" id="observations"></ul>
+    </div>
+
+    <div class="section provider-panel" id="encounters">
+      <h3>Patient Encounter History</h3>
+      <p class="muted">Review available previous and current encounters, including encounter type, status, dates, and organization.</p>
+      <ul class="record-list" id="encounterList"></ul>
+    </div>
+
+    <button class="logout-button" onclick="logout()">Return to Sign-In</button>
+  </section>
+</main>
+
+<footer>SMART on FHIR R4 | HL7 Interoperability Framework</footer>
+
+<script>
+  // Replace these values with the client IDs registered with your
+  // SMART authorization server. Do not put a confidential client secret here.
+  const PATIENT_CLIENT_ID = "my_web_app";
+  const PROVIDER_CLIENT_ID = "my_web_app";
+
+  // This exact URI must be registered with the authorization server.
+  const REDIRECT_URI = window.location.origin + window.location.pathname;
+
+  // Patient standalone sandbox configuration from the original app.
+  const launchOptions = [
+    3, "", "", "AUTO",
+    0, 0, 0,
+    "", "", "", "", "", "", "",
+    0, 1, ""
+  ];
+
+  const sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/" +
+    btoa(JSON.stringify(launchOptions))
+      .replace(/=+$/g, "")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_") +
+    "/fhir";
+
+  const params = new URLSearchParams(window.location.search);
+  const ehrIssuer = params.get("iss");
+  const ehrLaunch = params.get("launch");
+  const isOAuthCallback = params.has("code") || params.has("state") || params.has("error");
+
+  // If this page is returning from OAuth, complete authorization.
+  // If it has EHR launch parameters, begin provider authorization.
+  if (isOAuthCallback) {
+    completeAuthorization();
+  } else if (ehrIssuer && ehrLaunch) {
+    sessionStorage.setItem("providerSession", "true");
+    startProviderSignIn(ehrIssuer, ehrLaunch);
+  } else if (ehrIssuer || ehrLaunch) {
+    showStatus("Incomplete EHR launch. Both iss and launch parameters are required.", true);
+  }
+
+  function startPatientSignIn() {
+    showStatus("Connecting to the SMART patient sandbox...");
+
+    FHIR.oauth2.authorize({
+      clientId: PATIENT_CLIENT_ID,
+      scope:
+        "launch/patient openid fhirUser " +
+        "patient/Patient.read " +
+        "patient/Condition.read " +
+        "patient/Observation.read " +
+        "patient/MedicationRequest.read " +
+        "patient/AllergyIntolerance.read " +
+        "patient/Encounter.read",
+      redirectUri: REDIRECT_URI,
+      iss: sandboxIss
+    }).catch(handleError);
+  }
+
+  function startProviderSignIn(issuer, launchId) {
+    showStatus("Connecting to the healthcare organization's EHR...");
+
+    FHIR.oauth2.authorize({
+      clientId: PROVIDER_CLIENT_ID,
+      scope:
+        "launch openid fhirUser " +
+        "user/Patient.read " +
+        "user/Condition.read " +
+        "user/Observation.read " +
+        "user/MedicationRequest.read " +
+        "user/AllergyIntolerance.read " +
+        "user/Encounter.read " +
+        "user/Practitioner.read " +
+        "user/PractitionerRole.read",
+      redirectUri: REDIRECT_URI,
+      iss: issuer,
+      launch: launchId
+    }).catch(handleError);
+  }
+
+  function showProviderInstructions() {
+    showStatus(
+      "Provider authentication must begin inside an authorized EHR. " +
+      "Open a patient's chart and launch this application from the EHR. " +
+      "The EHR supplies the required iss and launch parameters."
+    );
+  }
+
+  async function completeAuthorization() {
+    try {
+      showStatus("Verifying SMART authorization...");
+      const client = await FHIR.oauth2.ready();
+      const providerSession = sessionStorage.getItem("providerSession") === "true";
+      sessionStorage.removeItem("providerSession");
+
+      document.getElementById("loginPage").style.display = "none";
+      document.getElementById("dashboard").style.display = "block";
+
+      if (providerSession) {
+        document.getElementById("dashboardTitle").textContent = "Provider Clinical Workspace";
+        document.getElementById("dashboardDescription").textContent =
+          "Authorized clinical access through your healthcare organization's EHR.";
+        document.querySelectorAll(".provider-panel").forEach(el => el.style.display = "block");
+        await loadProviderIdentity(client);
+      } else {
+        document.getElementById("dashboardTitle").textContent = "Patient Health Information Dashboard";
+        document.getElementById("dashboardDescription").textContent =
+          "Review your authorized personal health information.";
+      }
+
+      await loadPatientRecords(client, providerSession);
+      showStatus("FHIR records retrieved where available.");
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function loadProviderIdentity(client) {
+    const container = document.getElementById("providerDetails");
+    container.replaceChildren();
+
+    try {
+      // fhirUser identifies the authenticated user. Depending on the EHR,
+      // this may resolve to Practitioner or PractitionerRole.
+      const provider = await client.user.read();
+      const name = provider.name?.[0]?.text ||
+        [
+          ...(provider.name?.[0]?.given || []),
+          provider.name?.[0]?.family || ""
+        ].filter(Boolean).join(" ") ||
+        "Provider name unavailable";
+
+      addText(container, "Name: " + name);
+      addText(container, "FHIR resource: " + (provider.resourceType || "Unavailable"));
+      addText(container, "Resource ID: " + (provider.id || "Unavailable"));
+    } catch (error) {
+      addText(container,
+        "Provider identity could not be retrieved. Confirm the EHR's fhirUser context " +
+        "and the server's supported user-resource permissions.");
+      console.error("Provider identity error:", error);
+    }
+  }
+
+  async function loadPatientRecords(client, providerSession = false) {
+    try {
+      const patientId = client.patient && client.patient.id;
+
+      if (!patientId) {
+        document.getElementById("demographics").textContent =
+          "No patient context was provided. For provider access, launch this application " +
+          "from an individual patient's chart in the EHR.";
+        return;
+      }
+
+      const patient = await client.request("Patient/" + encodeURIComponent(patientId));
+      displayDemographics(patient);
+
+      const results = await Promise.allSettled([
+        client.request("Condition?patient=" + encodeURIComponent(patientId) + "&_count=20"),
+        client.request("MedicationRequest?patient=" + encodeURIComponent(patientId) + "&_count=20"),
+        client.request("AllergyIntolerance?patient=" + encodeURIComponent(patientId) + "&_count=20"),
+        client.request("Observation?patient=" + encodeURIComponent(patientId) + "&_sort=-date&_count=20")
+      ]);
+
+      displayBundle(results[0], "conditions", "condition");
+      displayBundle(results[1], "medications", "medication");
+      displayBundle(results[2], "allergies", "allergy");
+      displayBundle(results[3], "observations", "observation");
+
+      if (providerSession) {
+        displayClinicalOverview(results);
+        displayMedicationReview();
+        await loadEncounters(client, patientId);
+      }
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  function displayDemographics(patient) {
+    const container = document.getElementById("demographics");
+    container.replaceChildren();
+
+    const name = patient.name?.[0]?.text ||
+      [
+        ...(patient.name?.[0]?.given || []),
+        patient.name?.[0]?.family || ""
+      ].filter(Boolean).join(" ") || "Not available";
+
+    const birthDate = patient.birthDate || "Not available";
+    const gender = patient.gender || "Not available";
+    const identifier = patient.identifier?.[0]?.value || "Not available";
+    const address = patient.address?.[0]?.text ||
+      [
+        ...(patient.address?.[0]?.line || []),
+        patient.address?.[0]?.city || "",
+        patient.address?.[0]?.state || "",
+        patient.address?.[0]?.postalCode || ""
+      ].filter(Boolean).join(", ") || "Not available";
+
+    addText(container, "Name: " + name);
+    addText(container, "Date of Birth: " + birthDate);
+    addText(container, "Administrative Gender: " + gender);
+    addText(container, "Patient Identifier: " + identifier);
+    addText(container, "Address: " + address);
+  }
+
+  function displayBundle(result, elementId, type) {
+    const container = document.getElementById(elementId);
+    container.replaceChildren();
+
+    if (result.status !== "fulfilled") {
+      addListItem(container, "Unable to retrieve this information. Check server permissions.");
+      return;
+    }
+
+    const entries = result.value.entry || [];
+    if (!entries.length) {
+      addListItem(container, "No records available.");
+      return;
+    }
+
+    entries.forEach(entry => {
+      const resource = entry.resource || {};
+      let description = "Record";
+
+      if (type === "condition") {
+        description = resource.code?.text ||
+          resource.code?.coding?.[0]?.display || "Unspecified condition";
+        description += " — Clinical status: " +
+          (resource.clinicalStatus?.coding?.[0]?.code || "Not documented");
+      }
+
+      if (type === "medication") {
+        description = resource.medicationCodeableConcept?.text ||
+          resource.medicationCodeableConcept?.coding?.[0]?.display ||
+          resource.medicationReference?.display || "Medication information";
+        description += " — Status: " + (resource.status || "Unknown");
+      }
+
+      if (type === "allergy") {
+        description = resource.code?.text ||
+          resource.code?.coding?.[0]?.display || "Unspecified allergy";
+        description += " — Clinical status: " +
+          (resource.clinicalStatus?.coding?.[0]?.code || "Unknown");
+      }
+
+      if (type === "observation") {
+        description = resource.code?.text ||
+          resource.code?.coding?.[0]?.display || "Observation";
+        const value = resource.valueQuantity
+          ? resource.valueQuantity.value + " " + (resource.valueQuantity.unit || "")
+          : resource.valueString || "";
+        if (value) description += " — Result: " + value;
+        if (resource.effectiveDateTime) description += " — Date: " + resource.effectiveDateTime;
+      }
+
+      addListItem(container, description);
+    });
+  }
+
+  function displayClinicalOverview(results) {
+    const container = document.getElementById("clinicalSummary");
+    container.replaceChildren();
+
+    const labels = [
+      ["Conditions", results[0]],
+      ["Medication orders", results[1]],
+      ["Allergies", results[2]],
+      ["Observations", results[3]]
     ];
 
-    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
-      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
-      + "/fhir";
+    labels.forEach(([label, result]) => {
+      const count = result.status === "fulfilled"
+        ? (result.value.entry || []).length
+        : null;
 
-    // authorize() redirects the browser. Code after it does not run
-    // unless the sandbox cannot be reached.
-    FHIR.oauth2.authorize({
-      // Public client. The sandbox does not require a registered secret.
-      clientId: "my_web_app",
-      // launch/patient asks the sandbox to pick the patient during sign-in.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read",
-      // Must be this app's index.html. fhir-client turns the relative URL
-      // into the full GitHub Pages URL before sending it.
-      redirectUri: "index.html",
-      iss: sandboxIss
-    }).catch(function (error) {
-      document.querySelector("h1").textContent = "Could not start sign-in";
-      document.getElementById("error").textContent = error.message || String(error);
+      const card = document.createElement("div");
+      card.className = "summary-card";
+
+      const heading = document.createElement("strong");
+      heading.textContent = label;
+
+      const value = document.createElement("span");
+      value.textContent = count === null ? "Unavailable" : count + " record(s) returned";
+
+      card.append(heading, value);
+      container.appendChild(card);
     });
-  </script>
+  }
+
+  function displayMedicationReview() {
+    const source = document.getElementById("medications");
+    const destination = document.getElementById("medicationReviewList");
+    destination.replaceChildren();
+
+    source.querySelectorAll("li").forEach(item => {
+      addListItem(destination, item.textContent);
+    });
+  }
+
+  async function loadEncounters(client, patientId) {
+    const container = document.getElementById("encounterList");
+    container.replaceChildren();
+
+    try {
+      const bundle = await client.request(
+        "Encounter?patient=" + encodeURIComponent(patientId) +
+        "&_sort=-date&_count=20"
+      );
+
+      const entries = bundle.entry || [];
+      if (!entries.length) {
+        addListItem(container, "No encounter records available.");
+        return;
+      }
+
+      entries.forEach(entry => {
+        const encounter = entry.resource || {};
+        const type = encounter.type?.[0]?.text ||
+          encounter.type?.[0]?.coding?.[0]?.display ||
+          encounter.class?.display || "Encounter type unavailable";
+        const status = encounter.status || "Unknown";
+        const start = encounter.period?.start || "Not documented";
+        const end = encounter.period?.end || "Not documented";
+        const organization = encounter.serviceProvider?.display || "Not documented";
+
+        const item = document.createElement("li");
+        const heading = document.createElement("strong");
+        heading.textContent = type;
+
+        const details = document.createElement("p");
+        details.textContent =
+          "Status: " + status +
+          " | Start: " + start +
+          " | End: " + end +
+          " | Organization: " + organization;
+
+        item.append(heading, details);
+        container.appendChild(item);
+      });
+    } catch (error) {
+      addListItem(container, "Unable to retrieve encounter history. Check Encounter.read permissions.");
+      console.error("Encounter retrieval error:", error);
+    }
+  }
+
+  function addText(container, value) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = value;
+    container.appendChild(paragraph);
+  }
+
+  function addListItem(container, value) {
+    const item = document.createElement("li");
+    item.textContent = value;
+    container.appendChild(item);
+  }
+
+  function showStatus(message, isError = false) {
+    const status = document.getElementById("status");
+    status.textContent = message;
+    status.className = isError ? "status error" : "status";
+  }
+
+  function handleError(error) {
+    console.error("SMART application error:", error);
+    showStatus(
+      "Unable to complete authentication or retrieve the requested information. " +
+      "Verify the SMART configuration, launch context, and authorization permissions. " +
+      (error?.message || ""),
+      true
+    );
+  }
+
+  function logout() {
+    // This returns to the app's sign-in page; it does not terminate
+    // the EHR's own session or revoke the authorization server token.
+    sessionStorage.removeItem("providerSession");
+    window.location.href = REDIRECT_URI;
+  }
+</script>
 </body>
 </html>
+
+async function loadPatientRecords(client, providerSession = false) {
+
+  try {
+
+    const patientId = client.patient && client.patient.id;
+
+    if (!patientId) {
+
+      document.getElementById("demographics").textContent =
+        "No patient context was provided. Launch the application " +
+        "from an individual patient chart in the EHR.";
+
+      return;
+
+    }
+
+    // Retrieve patient demographics.
+
+    const patient = await client.request(
+      "Patient/" + encodeURIComponent(patientId)
+    );
+
+    displayDemographics(patient);
+
+    // Retrieve clinical information.
+
+    const results = await Promise.allSettled([
+
+      client.request(
+        "Condition?patient=" + encodeURIComponent(patientId) +
+        "&_count=20"
+      ),
+
+      client.request(
+        "MedicationRequest?patient=" + encodeURIComponent(patientId) +
+        "&_count=20"
+      ),
+
+      client.request(
+        "AllergyIntolerance?patient=" + encodeURIComponent(patientId) +
+        "&_count=20"
+      ),
+
+      client.request(
+        "Observation?patient=" + encodeURIComponent(patientId) +
+        "&_sort=-date&_count=20"
+      )
+
+    ]);
+
+    // Display retrieved FHIR records.
+
+    displayBundle(results[0], "conditions", "condition");
+
+    displayBundle(results[1], "medications", "medication");
+
+    displayBundle(results[2], "allergies", "allergy");
+
+    displayBundle(results[3], "observations", "observation");
+
+    // Additional provider dashboard features.
+
+    if (providerSession) {
+
+      displayClinicalOverview();
+
+      const medicationContainer =
+        document.getElementById("medicationReviewList");
+
+      medicationContainer.replaceChildren();
+
+      const medicationItems =
+        document.getElementById("medications").querySelectorAll("li");
+
+      medicationItems.forEach(function(item) {
+
+        addListItem(medicationContainer, item.textContent);
+
+      });
+
+      await loadEncounters(client, patientId);
+
+    }
+
+  }
+
+  catch(error) {
+
+    handleError(error);
+
+  }
+
+}

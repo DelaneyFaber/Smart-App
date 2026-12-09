@@ -1,614 +1,507 @@
-<!DOCTYPE html>
+from pathlib import Path
+
+html = r'''<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SMART Healthcare Portal</title>
+  <title>LabTrack | SMART Laboratory Results</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
-    body { background: #f3f6fa; color: #243447; min-height: 100vh; }
-    header { background: #174b75; color: white; padding: 22px 7%; }
-    header h1 { font-size: 25px; margin-bottom: 5px; }
-    header p { font-size: 13px; color: #d8e8f5; }
-    main { max-width: 1050px; margin: 40px auto; padding: 20px; }
-    .welcome { text-align: center; margin-bottom: 35px; }
-    .welcome h2 { font-size: 29px; margin-bottom: 12px; }
-    .welcome p, .muted { color: #667788; line-height: 1.6; }
-    .login-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px; }
-    .login-card, .section { background: white; border: 1px solid #dce4ed; border-radius: 12px; padding: 24px; margin-bottom: 18px; }
-    .login-card { box-shadow: 0 3px 12px rgba(0,0,0,.04); }
-    .login-card h3, .section h3 { margin-bottom: 12px; }
-    .login-card p { color: #657589; line-height: 1.6; font-size: 14px; margin-bottom: 22px; }
-    .patient-card { border-top: 5px solid #3986c8; }
-    .provider-card { border-top: 5px solid #269879; }
-    button { border: 0; padding: 13px 18px; width: 100%; border-radius: 7px; color: white; font-size: 15px; font-weight: bold; cursor: pointer; }
-    button:disabled { opacity: .6; cursor: not-allowed; }
-    .patient-button { background: #3986c8; }
-    .provider-button { background: #269879; }
-    .logout-button { background: #536579; max-width: 180px; margin-top: 15px; }
-    button:hover:not(:disabled) { filter: brightness(.92); }
-    .status { margin-top: 25px; padding: 15px; border-radius: 8px; background: #e8eef5; font-size: 14px; line-height: 1.5; }
-    .error { color: #a52b2b; }
-    .dashboard { display: none; }
-    .dashboard h2 { margin-bottom: 8px; }
-    .dashboard-intro { color: #657589; margin-bottom: 25px; }
-    .section h3 { color: #174b75; }
-    .section p { margin: 8px 0; line-height: 1.5; }
-    .record-list { list-style: none; }
-    .record-list li { padding: 12px 0; border-bottom: 1px solid #e5ebf1; line-height: 1.5; }
-    .record-list li:last-child { border-bottom: 0; }
-    .record-list li p { color: #657589; font-size: 13px; }
-    .provider-panel { display: none; }
-    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-    .summary-card { background: #f3f6fa; padding: 15px; border-radius: 9px; }
-    .summary-card strong { display: block; margin-bottom: 6px; color: #174b75; }
-    footer { text-align: center; color: #718096; font-size: 12px; padding: 25px; }
-    @media (max-width: 600px) { main { margin: 20px auto; } header { padding: 20px; } }
+    :root { color-scheme: light; --ink:#172b4d; --muted:#5d6b82; --line:#dce3ec; --surface:#f5f7fb; --blue:#2457a7; --blue-soft:#eaf1fc; --red:#a52a2a; --green:#28734b; }
+    * { box-sizing:border-box; }
+    body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; margin:0; color:var(--ink); background:var(--surface); line-height:1.45; }
+    main { width:min(1120px, calc(100% - 32px)); margin:32px auto; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:24px; }
+    h1 { margin:0; font-size:1.8rem; } h2 { font-size:1.2rem; margin:0 0 14px; } h3 { font-size:1rem; margin:0 0 10px; }
+    p { color:var(--muted); }
+    .brand { color:var(--blue); font-weight:750; letter-spacing:.02em; }
+    .panel { background:white; border:1px solid var(--line); border-radius:14px; padding:22px; margin:16px 0; box-shadow:0 2px 8px #172b4d0a; }
+    button, select { font:inherit; border-radius:8px; padding:10px 14px; border:1px solid var(--line); background:white; color:var(--ink); }
+    button.primary { background:var(--blue); border-color:var(--blue); color:white; cursor:pointer; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    button.secondary { cursor:pointer; }
+    .error { color:var(--red); white-space:pre-wrap; }
+    .status { color:var(--muted); }
+    .toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+    .toolbar select { min-width:210px; }
+    .summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    .metric { background:var(--surface); border-radius:10px; padding:14px; }
+    .metric strong { display:block; font-size:1.5rem; }
+    .metric span { color:var(--muted); font-size:.9rem; }
+    .table-wrap { overflow-x:auto; }
+    table { border-collapse:collapse; width:100%; min-width:850px; }
+    th,td { text-align:left; padding:11px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--muted); font-size:.82rem; font-weight:650; background:#fafbfd; }
+    td { font-size:.92rem; }
+    .flag { display:inline-block; border-radius:999px; padding:2px 8px; font-size:.78rem; background:#f0f2f5; }
+    .flag.abnormal { color:var(--red); background:#fff0f0; }
+    .flag.normal { color:var(--green); background:#edf8f1; }
+    .chart-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+    .chart-card { border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+    .chart-card svg { width:100%; height:auto; display:block; }
+    .chart-note { font-size:.83rem; color:var(--muted); }
+    .empty { padding:22px; text-align:center; color:var(--muted); background:var(--surface); border-radius:10px; }
+    .hidden { display:none !important; }
+    footer { color:var(--muted); font-size:.82rem; padding:10px 2px 30px; }
+    @media (max-width:650px) { main { margin:18px auto; } .panel { padding:16px; } .summary { grid-template-columns:1fr; } header { align-items:flex-start; flex-direction:column; } }
   </style>
 </head>
 <body>
-<header>
-  <h1>SMART Healthcare Portal</h1>
-  <p>Patient and Provider Health Information Access | FHIR R4</p>
-</header>
-
 <main>
-  <section id="loginPage">
-    <div class="welcome">
-      <h2>Welcome to Your Healthcare Portal</h2>
-      <p>Securely access healthcare information through the SMART on FHIR framework.</p>
+  <header>
+    <div>
+      <div class="brand">LabTrack</div>
+      <h1 id="pageTitle">Choose a patient</h1>
+      <p id="pageSubtitle">Review laboratory results and follow changes over time.</p>
     </div>
+    <button id="signOut" class="secondary hidden" type="button">Return to sign-in</button>
+  </header>
 
-    <div class="login-container">
-      <div class="login-card patient-card">
-        <h3>Patient Sign-In</h3>
-        <p>Access your personal health information, including medical history, medications, allergies, and laboratory results.</p>
-        <button class="patient-button" id="patientLogin" onclick="startPatientSignIn()">Continue as Patient</button>
-      </div>
-
-      <div class="login-card provider-card">
-        <h3>Healthcare Provider Sign-In</h3>
-        <p>Healthcare professionals authenticate through an existing EHR session and access the patient record authorized by that session.</p>
-        <button class="provider-button" onclick="showProviderInstructions()">Provider EHR Sign-In</button>
-      </div>
-    </div>
-
-    <div class="status" id="status">Select your sign-in method to continue.</div>
+  <section id="pickerView" class="panel">
+    <h2>Patient sign-in</h2>
+    <p>Search the SMART sandbox and select a sample patient. LabTrack will then request access to that patient's authorized FHIR data.</p>
+    <button id="browse" class="primary" type="button">Browse patients</button>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p id="error" class="error" role="alert"></p>
   </section>
 
-  <section class="dashboard" id="dashboard">
-    <h2 id="dashboardTitle">Health Information Dashboard</h2>
-    <p class="dashboard-intro" id="dashboardDescription"></p>
+  <section id="appView" class="hidden">
+    <section class="panel">
+      <div class="toolbar" style="justify-content:space-between">
+        <div>
+          <h2 id="patientHeading">Laboratory results</h2>
+          <p id="patientSubheading" style="margin:4px 0 0">Results available from the connected FHIR server.</p>
+        </div>
+        <button id="refresh" class="secondary" type="button">Refresh results</button>
+      </div>
+      <p id="appStatus" class="status" role="status" aria-live="polite"></p>
+      <p id="appError" class="error" role="alert"></p>
+      <div class="summary">
+        <div class="metric"><strong id="resultCount">—</strong><span>Results loaded</span></div>
+        <div class="metric"><strong id="testCount">—</strong><span>Distinct tests</span></div>
+        <div class="metric"><strong id="flagCount">—</strong><span>Source-flagged results</span></div>
+      </div>
+    </section>
 
-    <div class="section provider-panel" id="providerIdentity">
-      <h3>Authenticated Healthcare Provider</h3>
-      <div id="providerDetails">Verifying provider identity...</div>
-      <p><strong>Authentication:</strong> Verified through the connected EHR authorization process.</p>
-    </div>
+    <section class="panel">
+      <div class="toolbar" style="justify-content:space-between; margin-bottom:12px">
+        <h2 style="margin:0">Laboratory result history</h2>
+        <div class="toolbar">
+          <label for="testFilter">Filter by test</label>
+          <select id="testFilter"><option value="all">All tests</option></select>
+        </div>
+      </div>
+      <div id="resultsTable" class="table-wrap"><div class="empty">Laboratory results will appear here after sign-in.</div></div>
+    </section>
 
-    <div class="section">
-      <h3>Patient Demographics</h3>
-      <div id="demographics">Loading patient information...</div>
-    </div>
-
-    <div class="section provider-panel" id="clinicalOverview">
-      <h3>Clinical Patient Overview</h3>
-      <div class="summary-grid" id="clinicalSummary">Retrieving clinical information...</div>
-    </div>
-
-    <div class="section">
-      <h3>Medical Conditions</h3>
-      <ul class="record-list" id="conditions"></ul>
-    </div>
-
-    <div class="section">
-      <h3>Medications</h3>
-      <ul class="record-list" id="medications"></ul>
-    </div>
-
-    <div class="section provider-panel" id="medicationReview">
-      <h3>Medication Reconciliation Review</h3>
-      <p class="muted">Review the medication orders returned by the FHIR server. This list does not independently confirm what the patient is currently taking.</p>
-      <ul class="record-list" id="medicationReviewList"></ul>
-    </div>
-
-    <div class="section">
-      <h3>Allergies</h3>
-      <ul class="record-list" id="allergies"></ul>
-    </div>
-
-    <div class="section">
-      <h3>Laboratory Results and Observations</h3>
-      <ul class="record-list" id="observations"></ul>
-    </div>
-
-    <div class="section provider-panel" id="encounters">
-      <h3>Patient Encounter History</h3>
-      <p class="muted">Review available previous and current encounters, including encounter type, status, dates, and organization.</p>
-      <ul class="record-list" id="encounterList"></ul>
-    </div>
-
-    <button class="logout-button" onclick="logout()">Return to Sign-In</button>
+    <section class="panel">
+      <h2>Historical trends</h2>
+      <p>Graphs show dated numeric results with matching test codes and units. They do not independently determine whether a result is clinically normal.</p>
+      <div id="trendCharts" class="chart-list"><div class="empty">Trend graphs will appear when comparable historical results are available.</div></div>
+    </section>
   </section>
+
+  <footer>
+    LabTrack is a prototype for organizing FHIR laboratory data. Result flags and reference ranges are displayed as provided by the source system. This application does not diagnose conditions or replace clinical review.
+  </footer>
 </main>
 
-<footer>SMART on FHIR R4 | HL7 Interoperability Framework</footer>
-
 <script>
-  // Replace these values with the client IDs registered with your
-  // SMART authorization server. Do not put a confidential client secret here.
-  const PATIENT_CLIENT_ID = "my_web_app";
-  const PROVIDER_CLIENT_ID = "my_web_app";
+  var pickerOrigin = "https://patient-browser.smarthealthit.org";
+  var activeClient = null;
+  var allResults = [];
+  var selectedPatientId = null;
 
-  // This exact URI must be registered with the authorization server.
-  const REDIRECT_URI = window.location.origin + window.location.pathname;
+  document.getElementById("browse").addEventListener("click", choosePatient);
+  document.getElementById("refresh").addEventListener("click", loadLaboratoryResults);
+  document.getElementById("testFilter").addEventListener("change", renderResults);
+  document.getElementById("signOut").addEventListener("click", function () {
+    // This returns to the patient-picker screen. It does not terminate the
+    // SMART authorization session at the EHR or revoke an issued token.
+    window.location.href = window.location.pathname;
+  });
 
-  // Patient standalone sandbox configuration from the original app.
-  const launchOptions = [
-    3, "", "", "AUTO",
-    0, 0, 0,
-    "", "", "", "", "", "", "",
-    0, 1, ""
-  ];
-
-  const sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/" +
-    btoa(JSON.stringify(launchOptions))
-      .replace(/=+$/g, "")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_") +
-    "/fhir";
-
-  const params = new URLSearchParams(window.location.search);
-  const ehrIssuer = params.get("iss");
-  const ehrLaunch = params.get("launch");
-  const isOAuthCallback = params.has("code") || params.has("state") || params.has("error");
-
-  // If this page is returning from OAuth, complete authorization.
-  // If it has EHR launch parameters, begin provider authorization.
-  if (isOAuthCallback) {
-    completeAuthorization();
-  } else if (ehrIssuer && ehrLaunch) {
-    sessionStorage.setItem("providerSession", "true");
-    startProviderSignIn(ehrIssuer, ehrLaunch);
-  } else if (ehrIssuer || ehrLaunch) {
-    showStatus("Incomplete EHR launch. Both iss and launch parameters are required.", true);
-  }
-
-  function startPatientSignIn() {
-    showStatus("Connecting to the SMART patient sandbox...");
-
-    FHIR.oauth2.authorize({
-      clientId: PATIENT_CLIENT_ID,
-      scope:
-        "launch/patient openid fhirUser " +
-        "patient/Patient.read " +
-        "patient/Condition.read " +
-        "patient/Observation.read " +
-        "patient/MedicationRequest.read " +
-        "patient/AllergyIntolerance.read " +
-        "patient/Encounter.read",
-      redirectUri: REDIRECT_URI,
-      iss: sandboxIss
-    }).catch(handleError);
-  }
-
-  function startProviderSignIn(issuer, launchId) {
-    showStatus("Connecting to the healthcare organization's EHR...");
-
-    FHIR.oauth2.authorize({
-      clientId: PROVIDER_CLIENT_ID,
-      scope:
-        "launch openid fhirUser " +
-        "user/Patient.read " +
-        "user/Condition.read " +
-        "user/Observation.read " +
-        "user/MedicationRequest.read " +
-        "user/AllergyIntolerance.read " +
-        "user/Encounter.read " +
-        "user/Practitioner.read " +
-        "user/PractitionerRole.read",
-      redirectUri: REDIRECT_URI,
-      iss: issuer,
-      launch: launchId
-    }).catch(handleError);
-  }
-
-  function showProviderInstructions() {
-    showStatus(
-      "Provider authentication must begin inside an authorized EHR. " +
-      "Open a patient's chart and launch this application from the EHR. " +
-      "The EHR supplies the required iss and launch parameters."
-    );
-  }
-
-  async function completeAuthorization() {
-    try {
-      showStatus("Verifying SMART authorization...");
-      const client = await FHIR.oauth2.ready();
-      const providerSession = sessionStorage.getItem("providerSession") === "true";
-      sessionStorage.removeItem("providerSession");
-
-      document.getElementById("loginPage").style.display = "none";
-      document.getElementById("dashboard").style.display = "block";
-
-      if (providerSession) {
-        document.getElementById("dashboardTitle").textContent = "Provider Clinical Workspace";
-        document.getElementById("dashboardDescription").textContent =
-          "Authorized clinical access through your healthcare organization's EHR.";
-        document.querySelectorAll(".provider-panel").forEach(el => el.style.display = "block");
-        await loadProviderIdentity(client);
-      } else {
-        document.getElementById("dashboardTitle").textContent = "Patient Health Information Dashboard";
-        document.getElementById("dashboardDescription").textContent =
-          "Review your authorized personal health information.";
+  // If the SMART authorization server has redirected back to this page,
+  // restore the authorized FHIR client and load the selected patient's labs.
+  if (new URLSearchParams(window.location.search).has("code") ||
+      new URLSearchParams(window.location.search).has("error")) {
+    document.getElementById("pickerView").classList.add("hidden");
+    document.getElementById("appView").classList.remove("hidden");
+    document.getElementById("signOut").classList.remove("hidden");
+    document.getElementById("pageTitle").textContent = "Laboratory results";
+    document.getElementById("pageSubtitle").textContent = "Your connected laboratory history";
+    document.getElementById("appStatus").textContent = "Completing secure sign-in…";
+    FHIR.oauth2.ready().then(function (client) {
+      activeClient = client;
+      selectedPatientId = client.patient && client.patient.id;
+      if (!selectedPatientId) {
+        throw new Error("The SMART launch did not provide a patient context. Confirm that the launch includes patient context and patient/Observation.read permission.");
       }
-
-      await loadPatientRecords(client, providerSession);
-      showStatus("FHIR records retrieved where available.");
-    } catch (error) {
-      handleError(error);
-    }
+      document.getElementById("patientHeading").textContent = "Laboratory results";
+      document.getElementById("patientSubheading").textContent = "Patient record: " + selectedPatientId;
+      return loadLaboratoryResults();
+    }).catch(function (error) {
+      showAppError(error.message || String(error));
+    });
   }
 
-  async function loadProviderIdentity(client) {
-    const container = document.getElementById("providerDetails");
-    container.replaceChildren();
-
-    try {
-      // fhirUser identifies the authenticated user. Depending on the EHR,
-      // this may resolve to Practitioner or PractitionerRole.
-      const provider = await client.user.read();
-      const name = provider.name?.[0]?.text ||
-        [
-          ...(provider.name?.[0]?.given || []),
-          provider.name?.[0]?.family || ""
-        ].filter(Boolean).join(" ") ||
-        "Provider name unavailable";
-
-      addText(container, "Name: " + name);
-      addText(container, "FHIR resource: " + (provider.resourceType || "Unavailable"));
-      addText(container, "Resource ID: " + (provider.id || "Unavailable"));
-    } catch (error) {
-      addText(container,
-        "Provider identity could not be retrieved. Confirm the EHR's fhirUser context " +
-        "and the server's supported user-resource permissions.");
-      console.error("Provider identity error:", error);
+  function choosePatient() {
+    var popup = window.open(
+      pickerOrigin + "/index.html?config=r4",
+      "patient-picker",
+      "width=1000,height=700"
+    );
+    if (!popup) {
+      showPickerError("The browser blocked the patient window. Allow popups for this site and try again.");
+      return;
     }
-  }
 
-  async function loadPatientRecords(client, providerSession = false) {
-    try {
-      const patientId = client.patient && client.patient.id;
+    document.getElementById("browse").disabled = true;
+    document.getElementById("status").textContent = "Pick one patient, then use the browser's submit button.";
+    showPickerError("");
 
+    function onMessage(event) {
+      if (event.origin !== pickerOrigin || !event.data) return;
+      if (event.data.type === "ready") {
+        popup.postMessage({
+          type: "config",
+          data: { submitStrategy: "manual", outputMode: "id-list" }
+        }, pickerOrigin);
+        return;
+      }
+      if (event.data.type !== "result" && event.data.type !== "close") return;
+
+      window.removeEventListener("message", onMessage);
+      popup.close();
+      document.getElementById("browse").disabled = false;
+
+      var patientId = String(event.data.data || "").split(",")[0].trim();
       if (!patientId) {
-        document.getElementById("demographics").textContent =
-          "No patient context was provided. For provider access, launch this application " +
-          "from an individual patient's chart in the EHR.";
+        document.getElementById("status").textContent = "No patient selected.";
         return;
       }
-
-      const patient = await client.request("Patient/" + encodeURIComponent(patientId));
-      displayDemographics(patient);
-
-      const results = await Promise.allSettled([
-        client.request("Condition?patient=" + encodeURIComponent(patientId) + "&_count=20"),
-        client.request("MedicationRequest?patient=" + encodeURIComponent(patientId) + "&_count=20"),
-        client.request("AllergyIntolerance?patient=" + encodeURIComponent(patientId) + "&_count=20"),
-        client.request("Observation?patient=" + encodeURIComponent(patientId) + "&_sort=-date&_count=20")
-      ]);
-
-      displayBundle(results[0], "conditions", "condition");
-      displayBundle(results[1], "medications", "medication");
-      displayBundle(results[2], "allergies", "allergy");
-      displayBundle(results[3], "observations", "observation");
-
-      if (providerSession) {
-        displayClinicalOverview(results);
-        displayMedicationReview();
-        await loadEncounters(client, patientId);
-      }
-    } catch (error) {
-      handleError(error);
+      signInAs(patientId);
     }
+    window.addEventListener("message", onMessage);
   }
 
-  function displayDemographics(patient) {
-    const container = document.getElementById("demographics");
-    container.replaceChildren();
-
-    const name = patient.name?.[0]?.text ||
-      [
-        ...(patient.name?.[0]?.given || []),
-        patient.name?.[0]?.family || ""
-      ].filter(Boolean).join(" ") || "Not available";
-
-    const birthDate = patient.birthDate || "Not available";
-    const gender = patient.gender || "Not available";
-    const identifier = patient.identifier?.[0]?.value || "Not available";
-    const address = patient.address?.[0]?.text ||
-      [
-        ...(patient.address?.[0]?.line || []),
-        patient.address?.[0]?.city || "",
-        patient.address?.[0]?.state || "",
-        patient.address?.[0]?.postalCode || ""
-      ].filter(Boolean).join(", ") || "Not available";
-
-    addText(container, "Name: " + name);
-    addText(container, "Date of Birth: " + birthDate);
-    addText(container, "Administrative Gender: " + gender);
-    addText(container, "Patient Identifier: " + identifier);
-    addText(container, "Address: " + address);
+  function signInAs(patientId) {
+    document.getElementById("status").textContent = "Starting sign-in…";
+    // Name lookup is only for a friendly status message. Authorization proceeds
+    // even if the public sandbox lookup is unavailable.
+    fetch("https://r4.smarthealthit.org/Patient/" + encodeURIComponent(patientId))
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (patient) {
+        if (patient) {
+          document.getElementById("status").textContent = "Signing in as " + formatName(patient) + "…";
+        }
+      })
+      .catch(function () {})
+      .then(function () { authorize(patientId); });
   }
 
-  function displayBundle(result, elementId, type) {
-    const container = document.getElementById(elementId);
-    container.replaceChildren();
-
-    if (result.status !== "fulfilled") {
-      addListItem(container, "Unable to retrieve this information. Check server permissions.");
-      return;
-    }
-
-    const entries = result.value.entry || [];
-    if (!entries.length) {
-      addListItem(container, "No records available.");
-      return;
-    }
-
-    entries.forEach(entry => {
-      const resource = entry.resource || {};
-      let description = "Record";
-
-      if (type === "condition") {
-        description = resource.code?.text ||
-          resource.code?.coding?.[0]?.display || "Unspecified condition";
-        description += " — Clinical status: " +
-          (resource.clinicalStatus?.coding?.[0]?.code || "Not documented");
-      }
-
-      if (type === "medication") {
-        description = resource.medicationCodeableConcept?.text ||
-          resource.medicationCodeableConcept?.coding?.[0]?.display ||
-          resource.medicationReference?.display || "Medication information";
-        description += " — Status: " + (resource.status || "Unknown");
-      }
-
-      if (type === "allergy") {
-        description = resource.code?.text ||
-          resource.code?.coding?.[0]?.display || "Unspecified allergy";
-        description += " — Clinical status: " +
-          (resource.clinicalStatus?.coding?.[0]?.code || "Unknown");
-      }
-
-      if (type === "observation") {
-        description = resource.code?.text ||
-          resource.code?.coding?.[0]?.display || "Observation";
-        const value = resource.valueQuantity
-          ? resource.valueQuantity.value + " " + (resource.valueQuantity.unit || "")
-          : resource.valueString || "";
-        if (value) description += " — Result: " + value;
-        if (resource.effectiveDateTime) description += " — Date: " + resource.effectiveDateTime;
-      }
-
-      addListItem(container, description);
-    });
-  }
-
-  function displayClinicalOverview(results) {
-    const container = document.getElementById("clinicalSummary");
-    container.replaceChildren();
-
-    const labels = [
-      ["Conditions", results[0]],
-      ["Medication orders", results[1]],
-      ["Allergies", results[2]],
-      ["Observations", results[3]]
+  function authorize(patientId) {
+    // Slot 2 is the patient id. Slot 5 (the 1) is skip_login.
+    var launchOptions = [
+      3, patientId, "", "AUTO",
+      1, 0, 0,
+      "", "", "", "", "", "", "",
+      0, 1, ""
     ];
+    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+      + "/fhir";
 
-    labels.forEach(([label, result]) => {
-      const count = result.status === "fulfilled"
-        ? (result.value.entry || []).length
-        : null;
-
-      const card = document.createElement("div");
-      card.className = "summary-card";
-
-      const heading = document.createElement("strong");
-      heading.textContent = label;
-
-      const value = document.createElement("span");
-      value.textContent = count === null ? "Unavailable" : count + " record(s) returned";
-
-      card.append(heading, value);
-      container.appendChild(card);
+    FHIR.oauth2.authorize({
+      clientId: "my_web_app",
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+      redirectUri: "index.html",
+      iss: sandboxIss
+    }).catch(function (error) {
+      showPickerError(error.message || String(error));
     });
   }
 
-  function displayMedicationReview() {
-    const source = document.getElementById("medications");
-    const destination = document.getElementById("medicationReviewList");
-    destination.replaceChildren();
-
-    source.querySelectorAll("li").forEach(item => {
-      addListItem(destination, item.textContent);
-    });
-  }
-
-  async function loadEncounters(client, patientId) {
-    const container = document.getElementById("encounterList");
-    container.replaceChildren();
+  async function loadLaboratoryResults() {
+    if (!activeClient || !selectedPatientId) return;
+    setAppStatus("Loading laboratory results…");
+    showAppError("");
+    document.getElementById("resultsTable").innerHTML = '<div class="empty">Retrieving laboratory observations…</div>';
+    document.getElementById("trendCharts").innerHTML = '<div class="empty">Preparing trend graphs…</div>';
 
     try {
-      const bundle = await client.request(
-        "Encounter?patient=" + encodeURIComponent(patientId) +
-        "&_sort=-date&_count=20"
-      );
+      // Retrieve only laboratory-category Observations. Follow Bundle.next links
+      // so the app is not limited to the first page returned by the FHIR server.
+      var query = "Observation?patient=" + encodeURIComponent(selectedPatientId)
+        + "&category=laboratory&_sort=-date&_count=100";
+      var bundle = await activeClient.request(query, { pageLimit: 100 });
+      var entries = [];
+      var pages = 0;
 
-      const entries = bundle.entry || [];
-      if (!entries.length) {
-        addListItem(container, "No encounter records available.");
-        return;
+      while (bundle && pages < 100) {
+        if (Array.isArray(bundle.entry)) entries = entries.concat(bundle.entry);
+        var next = (bundle.link || []).filter(function (link) { return link.relation === "next"; })[0];
+        if (!next || !next.url) break;
+        bundle = await activeClient.request(next.url);
+        pages += 1;
       }
 
-      entries.forEach(entry => {
-        const encounter = entry.resource || {};
-        const type = encounter.type?.[0]?.text ||
-          encounter.type?.[0]?.coding?.[0]?.display ||
-          encounter.class?.display || "Encounter type unavailable";
-        const status = encounter.status || "Unknown";
-        const start = encounter.period?.start || "Not documented";
-        const end = encounter.period?.end || "Not documented";
-        const organization = encounter.serviceProvider?.display || "Not documented";
+      allResults = entries.map(function (entry) { return entry.resource; })
+        .filter(function (resource) {
+          return resource && resource.resourceType === "Observation";
+        })
+        .map(normalizeObservation)
+        .sort(function (a, b) {
+          return (b.dateValue || "").localeCompare(a.dateValue || "");
+        });
 
-        const item = document.createElement("li");
-        const heading = document.createElement("strong");
-        heading.textContent = type;
-
-        const details = document.createElement("p");
-        details.textContent =
-          "Status: " + status +
-          " | Start: " + start +
-          " | End: " + end +
-          " | Organization: " + organization;
-
-        item.append(heading, details);
-        container.appendChild(item);
-      });
+      populateTestFilter();
+      renderResults();
+      renderTrends();
+      updateMetrics();
+      setAppStatus(allResults.length
+        ? "Loaded " + allResults.length + " laboratory result(s)."
+        : "No laboratory results were returned for this patient.");
     } catch (error) {
-      addListItem(container, "Unable to retrieve encounter history. Check Encounter.read permissions.");
-      console.error("Encounter retrieval error:", error);
+      showAppError("Unable to load laboratory results. " + (error.message || String(error)));
+      setAppStatus("");
+      document.getElementById("resultsTable").innerHTML =
+        '<div class="empty">No results can be displayed until the FHIR request succeeds.</div>';
     }
   }
 
-  function addText(container, value) {
-    const paragraph = document.createElement("p");
-    paragraph.textContent = value;
-    container.appendChild(paragraph);
+  function normalizeObservation(obs) {
+    var code = obs.code || {};
+    var coding = Array.isArray(code.coding) ? code.coding : [];
+    var primaryCoding = coding[0] || {};
+    var value = "—", unit = "", numericValue = null;
+
+    if (obs.valueQuantity) {
+      numericValue = Number(obs.valueQuantity.value);
+      value = Number.isFinite(numericValue) ? formatNumber(numericValue) : "—";
+      unit = obs.valueQuantity.unit || obs.valueQuantity.code || "";
+    } else if (obs.valueString !== undefined) {
+      value = obs.valueString;
+    } else if (obs.valueCodeableConcept) {
+      value = conceptText(obs.valueCodeableConcept);
+    } else if (obs.valueInteger !== undefined) {
+      numericValue = Number(obs.valueInteger);
+      value = String(obs.valueInteger);
+    } else if (obs.valueBoolean !== undefined) {
+      value = obs.valueBoolean ? "Yes" : "No";
+    } else if (obs.valueRange) {
+      value = rangeText(obs.valueRange);
+      unit = (obs.valueRange.low && obs.valueRange.low.unit) || "";
+    } else if (obs.dataAbsentReason) {
+      value = "No value: " + conceptText(obs.dataAbsentReason);
+    }
+
+    var effective = obs.effectiveDateTime || obs.effectiveInstant ||
+      (obs.effectivePeriod && (obs.effectivePeriod.start || obs.effectivePeriod.end)) ||
+      obs.issued || "";
+    var referenceRanges = (obs.referenceRange || []).map(function (range) {
+      var low = range.low ? formatNumber(range.low.value) : "";
+      var high = range.high ? formatNumber(range.high.value) : "";
+      var rangeUnit = (range.low && range.low.unit) || (range.high && range.high.unit) || unit;
+      var text = range.text || ((low || high) ? (low || "—") + " – " + (high || "—") + (rangeUnit ? " " + rangeUnit : "") : "");
+      return text;
+    }).filter(Boolean);
+    var interpretation = (obs.interpretation || []).map(conceptText).filter(Boolean).join(", ");
+
+    return {
+      id: obs.id || "",
+      name: code.text || primaryCoding.display || primaryCoding.code || "Unnamed laboratory test",
+      code: primaryCoding.code || "",
+      system: primaryCoding.system || "",
+      value: value,
+      numericValue: Number.isFinite(numericValue) ? numericValue : null,
+      unit: unit,
+      dateValue: effective,
+      date: formatDate(effective),
+      status: obs.status || "Unknown",
+      referenceRange: referenceRanges.join("; ") || "Not provided",
+      interpretation: interpretation || "Not provided",
+      isAbnormal: /^(H|L|HH|LL|A|AA|CR|CH|CL|S)$/i.test(
+        (obs.interpretation || []).flatMap(function (item) {
+          return (item.coding || []).map(function (codingItem) { return codingItem.code || ""; });
+        }).join(" ")
+      ) || /\b(high|low|abnormal|critical)\b/i.test(interpretation)
+    };
   }
 
-  function addListItem(container, value) {
-    const item = document.createElement("li");
-    item.textContent = value;
-    container.appendChild(item);
+  function populateTestFilter() {
+    var select = document.getElementById("testFilter");
+    var previous = select.value;
+    var tests = {};
+    allResults.forEach(function (result) {
+      var key = result.code ? result.system + "|" + result.code : result.name;
+      tests[key] = result.name;
+    });
+    select.innerHTML = '<option value="all">All tests</option>';
+    Object.keys(tests).sort(function (a, b) { return tests[a].localeCompare(tests[b]); })
+      .forEach(function (key) {
+        var option = document.createElement("option");
+        option.value = key;
+        option.textContent = tests[key];
+        select.appendChild(option);
+      });
+    if (Array.from(select.options).some(function (option) { return option.value === previous; })) {
+      select.value = previous;
+    }
   }
 
-  function showStatus(message, isError = false) {
-    const status = document.getElementById("status");
-    status.textContent = message;
-    status.className = isError ? "status error" : "status";
+  function renderResults() {
+    var filter = document.getElementById("testFilter").value;
+    var visible = allResults.filter(function (result) {
+      var key = result.code ? result.system + "|" + result.code : result.name;
+      return filter === "all" || filter === key;
+    });
+    if (!visible.length) {
+      document.getElementById("resultsTable").innerHTML =
+        '<div class="empty">No laboratory results match this filter.</div>';
+      return;
+    }
+    var rows = visible.map(function (result) {
+      var flagClass = result.isAbnormal ? "flag abnormal" :
+        (result.interpretation !== "Not provided" ? "flag normal" : "flag");
+      return "<tr>"
+        + "<td><strong>" + escapeHtml(result.name) + "</strong>"
+        + (result.code ? '<br><span class="chart-note">' + escapeHtml(result.code) + "</span>" : "") + "</td>"
+        + "<td>" + escapeHtml(result.value) + (result.unit ? " " + escapeHtml(result.unit) : "") + "</td>"
+        + "<td>" + escapeHtml(result.referenceRange) + "</td>"
+        + '<td><span class="' + flagClass + '">' + escapeHtml(result.interpretation) + "</span></td>"
+        + "<td>" + escapeHtml(result.date) + "</td>"
+        + "<td>" + escapeHtml(result.status) + "</td>"
+        + "</tr>";
+    }).join("");
+    document.getElementById("resultsTable").innerHTML =
+      '<table><thead><tr><th>Test</th><th>Result</th><th>Reference range</th><th>Source interpretation</th><th>Date</th><th>Status</th></tr></thead><tbody>'
+      + rows + "</tbody></table>";
   }
 
-  function handleError(error) {
-    console.error("SMART application error:", error);
-    showStatus(
-      "Unable to complete authentication or retrieve the requested information. " +
-      "Verify the SMART configuration, launch context, and authorization permissions. " +
-      (error?.message || ""),
-      true
-    );
+  function renderTrends() {
+    var filter = document.getElementById("testFilter").value;
+    var groups = {};
+    allResults.forEach(function (result) {
+      if (result.numericValue === null || !result.dateValue) return;
+      var key = (result.system || "") + "|" + (result.code || result.name) + "|" + result.unit;
+      if (filter !== "all" && (result.code ? result.system + "|" + result.code : result.name) !== filter) return;
+      if (!groups[key]) groups[key] = { name: result.name, unit: result.unit, values: [] };
+      groups[key].values.push(result);
+    });
+
+    var cards = Object.keys(groups).map(function (key) {
+      var group = groups[key];
+      group.values.sort(function (a, b) { return a.dateValue.localeCompare(b.dateValue); });
+      return group;
+    }).filter(function (group) { return group.values.length >= 2; });
+
+    if (!cards.length) {
+      document.getElementById("trendCharts").innerHTML =
+        '<div class="empty">At least two dated numeric results for the same test and unit are needed to display a trend.</div>';
+      return;
+    }
+    document.getElementById("trendCharts").innerHTML = cards.map(function (group) {
+      return '<div class="chart-card"><h3>' + escapeHtml(group.name) + '</h3>'
+        + '<div class="chart-note">Unit: ' + escapeHtml(group.unit || "not specified") + '</div>'
+        + buildChartSvg(group.values, group.unit) + '</div>';
+    }).join("");
   }
 
-  function logout() {
-    // This returns to the app's sign-in page; it does not terminate
-    // the EHR's own session or revoke the authorization server token.
-    sessionStorage.removeItem("providerSession");
-    window.location.href = REDIRECT_URI;
+  function buildChartSvg(values, unit) {
+    var width = 340, height = 190, left = 42, right = 12, top = 14, bottom = 38;
+    var nums = values.map(function (item) { return item.numericValue; });
+    var min = Math.min.apply(null, nums), max = Math.max.apply(null, nums);
+    var pad = (max - min) * 0.15 || Math.max(Math.abs(max) * 0.08, 1);
+    var low = min - pad, high = max + pad;
+    var xStep = values.length > 1 ? (width - left - right) / (values.length - 1) : 0;
+    var points = values.map(function (item, index) {
+      var x = left + index * xStep;
+      var y = top + (high - item.numericValue) / (high - low) * (height - top - bottom);
+      return { x:x, y:y, item:item };
+    });
+    var polyline = points.map(function (point) { return point.x + "," + point.y; }).join(" ");
+    var grid = [0,1,2,3].map(function (i) {
+      var y = top + i * (height - top - bottom) / 3;
+      var value = high - i * (high - low) / 3;
+      return '<line x1="' + left + '" y1="' + y + '" x2="' + (width-right) + '" y2="' + y + '" stroke="#e5eaf1"/>'
+        + '<text x="' + (left-7) + '" y="' + (y+4) + '" text-anchor="end" font-size="10" fill="#5d6b82">' + formatNumber(value) + '</text>';
+    }).join("");
+    var dots = points.map(function (point) {
+      return '<circle cx="' + point.x + '" cy="' + point.y + '" r="4" fill="#2457a7"><title>'
+        + escapeHtml(point.item.date + ": " + formatNumber(point.item.numericValue) + " " + unit)
+        + '</title></circle>';
+    }).join("");
+    var labels = [points[0], points[points.length-1]].map(function (point, index) {
+      return '<text x="' + point.x + '" y="' + (height-12) + '" text-anchor="' + (index ? "end" : "start")
+        + '" font-size="10" fill="#5d6b82">' + escapeHtml(shortDate(point.item.date)) + '</text>';
+    }).join("");
+    return '<svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Historical trend chart">'
+      + grid + '<polyline points="' + polyline + '" fill="none" stroke="#2457a7" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'
+      + dots + labels + '</svg>';
+  }
+
+  function updateMetrics() {
+    var tests = {};
+    allResults.forEach(function (result) {
+      tests[result.system + "|" + (result.code || result.name)] = true;
+    });
+    document.getElementById("resultCount").textContent = allResults.length;
+    document.getElementById("testCount").textContent = Object.keys(tests).length;
+    document.getElementById("flagCount").textContent = allResults.filter(function (result) { return result.isAbnormal; }).length;
+  }
+
+  function conceptText(concept) {
+    if (!concept) return "";
+    if (concept.text) return concept.text;
+    var coding = Array.isArray(concept.coding) ? concept.coding : [];
+    return coding.map(function (item) { return item.display || item.code || ""; }).filter(Boolean).join(", ");
+  }
+  function rangeText(range) {
+    var low = range.low ? formatNumber(range.low.value) : "";
+    var high = range.high ? formatNumber(range.high.value) : "";
+    return (low || "—") + " – " + (high || "—");
+  }
+  function formatNumber(value) {
+    return Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
+  }
+  function formatDate(value) {
+    if (!value) return "Not provided";
+    var date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  }
+  function shortDate(value) {
+    var date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { month:"short", year:"2-digit" });
+  }
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char];
+    });
+  }
+  function formatName(patient) {
+    var names = Array.isArray(patient.name) ? patient.name : [];
+    var name = names.filter(function (item) { return item.use === "official"; })[0] || names[0];
+    if (!name) return "the selected patient";
+    if (name.text) return name.text;
+    var given = Array.isArray(name.given) ? name.given.join(" ") : "";
+    return (given + " " + (name.family || "")).trim() || "the selected patient";
+  }
+  function showPickerError(message) {
+    document.getElementById("error").textContent = message;
+  }
+  function showAppError(message) {
+    document.getElementById("appError").textContent = message;
+  }
+  function setAppStatus(message) {
+    document.getElementById("appStatus").textContent = message;
   }
 </script>
 </body>
 </html>
+'''
 
-async function loadPatientRecords(client, providerSession = false) {
-
-  try {
-
-    const patientId = client.patient && client.patient.id;
-
-    if (!patientId) {
-
-      document.getElementById("demographics").textContent =
-        "No patient context was provided. Launch the application " +
-        "from an individual patient chart in the EHR.";
-
-      return;
-
-    }
-
-    // Retrieve patient demographics.
-
-    const patient = await client.request(
-      "Patient/" + encodeURIComponent(patientId)
-    );
-
-    displayDemographics(patient);
-
-    // Retrieve clinical information.
-
-    const results = await Promise.allSettled([
-
-      client.request(
-        "Condition?patient=" + encodeURIComponent(patientId) +
-        "&_count=20"
-      ),
-
-      client.request(
-        "MedicationRequest?patient=" + encodeURIComponent(patientId) +
-        "&_count=20"
-      ),
-
-      client.request(
-        "AllergyIntolerance?patient=" + encodeURIComponent(patientId) +
-        "&_count=20"
-      ),
-
-      client.request(
-        "Observation?patient=" + encodeURIComponent(patientId) +
-        "&_sort=-date&_count=20"
-      )
-
-    ]);
-
-    // Display retrieved FHIR records.
-
-    displayBundle(results[0], "conditions", "condition");
-
-    displayBundle(results[1], "medications", "medication");
-
-    displayBundle(results[2], "allergies", "allergy");
-
-    displayBundle(results[3], "observations", "observation");
-
-    // Additional provider dashboard features.
-
-    if (providerSession) {
-
-      displayClinicalOverview();
-
-      const medicationContainer =
-        document.getElementById("medicationReviewList");
-
-      medicationContainer.replaceChildren();
-
-      const medicationItems =
-        document.getElementById("medications").querySelectorAll("li");
-
-      medicationItems.forEach(function(item) {
-
-        addListItem(medicationContainer, item.textContent);
-
-      });
-
-      await loadEncounters(client, patientId);
-
-    }
-
-  }
-
-  catch(error) {
-
-    handleError(error);
-
-  }
-
-}
+path = Path("/mnt/data/index.html")
+path.write_text(html, encoding="utf-8")
+print(f"Created {path} ({path.stat().st_size:,} bytes)")
